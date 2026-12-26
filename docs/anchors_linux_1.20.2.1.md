@@ -51,6 +51,6 @@
 | `pState != nullptr && "Trigger checking state controller needs a scope with state assigned."` | 0x1358fe5 | 0x1358a80 | resolved |
 | `0 == pRef && "this might cause ctd"` | 0x2ef32b3 | 0x2ef3210 | resolved |
 
-总计 46 条：resolved 45，unresolved 1（`NewController:` 字符串唯一但 2 处引用）。
+总计 271 条：resolved 266，unresolved 4（`NewController:` 字符串唯一但 2 处引用；3 条字符串 refs=0），multi-ref 1。2026-12-27 04:13 由 `/tmp/cand_out.txt` 的 226 条 `OK refs=1` 候选中并入 225 条（已去掉与旧表重复者）。
 其中 `ai lacks capital and still tries to solve supply` 的启发式回溯落在 0x7186c0（函数中部），经 `.eh_frame` FDE 起点校正为 0x717e30（区间 [0x717e30,0x71886b)）；`HOI4PA_ANCHOR_EHFRAME=1`（默认开）在 `preload_main.cpp` 里执行该校正。
 

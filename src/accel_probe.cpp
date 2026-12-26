@@ -23,6 +23,10 @@ struct Slot {
 };
 
 std::mutex g_mu;
+std::set<uintptr_t>& HookTargets() {
+    static auto* v = new std::set<uintptr_t>();
+    return *v;
+}
 std::deque<Slot*>& Slots() {
     static auto* v = new std::deque<Slot*>();
     return *v;
@@ -116,6 +120,13 @@ void ProbeRegisterAnchors(const std::vector<AnchorResult>& anchors,
                 LogLine("[probe] %s : already registered, skip", name.c_str());
                 continue;
             }
+            // 同一地址只允许装一个探针钩子；否则第二枚会覆盖首枚的 5 字节跳板。
+            if (HookTargets().count(static_cast<uintptr_t>(found->func)) != 0) {
+                LogLine("[probe] %s : target 0x%llx already probed, skip", name.c_str(),
+                        static_cast<unsigned long long>(found->func));
+                continue;
+            }
+            HookTargets().insert(static_cast<uintptr_t>(found->func));
         }
         Slot* s = new Slot();
         s->name = name;

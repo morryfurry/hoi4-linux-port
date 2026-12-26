@@ -9,7 +9,7 @@
 - **想立刻生效**：用原版 + Steam Proton。原 README 已给出：
   `WINEDLLOVERRIDES="version=n,b" %command%`，Wine/Proton 闪退时 `mimalloc_slab=0`。
   这条路线零移植成本，原项目 298 条钩子/24 项结构体偏移全部可用。
-- **原生 Linux 二进制（非 Proton）**：本目录已能**在真实 `hoi4` 进程里解析出 45/46 条字符串锚点**并
+- **原生 Linux 二进制（非 Proton）**：本目录已能**在真实 `hoi4` 进程里解析出 266/271 条字符串锚点**并
   安装内联钩子（见 `docs/anchors_linux_1.20.2.1.md`）。原项目的优化逻辑（detour 本身）仍需逐条移植；
   当前默认不装任何优化钩子，`HOI4PA_DEMO_HOOK=1` 装一个只计数的透传桩验证链路。
 - 原因：298 条钩子地址、24 项结构体偏移、`Cantelli`/`MAD` 计时护栏、补给寻路/脚本 JIT 补丁点
@@ -64,12 +64,12 @@
 ## 未挂引擎入口的项（原生 ELF 侧待补锚点）
 
 - 17 项**算法内核全部已有 Linux 原生实现 + 单测**；真实挂进 hoi4 进程生效的为 **#11 完整** + **#9 #10 #12 #13 #14 #15 #16 #17 部分**（详见 `docs/linux_adaptation_matrix.md` 表）。
-- #1–#8 的内核（补给/摩托化/批处理/空军/科研/UI 树/JIT/修正影子）已可调用，但 `hoi4` 原生引擎对应函数入口多数不在现有 46 条锚点中（2026-12-27 新增 19 条补给/空军/战区/触发器等锚点，仍有缺口），需要继续解析锚点后写 detour。
+- #1–#8 的内核（补给/摩托化/批处理/空军/科研/UI 树/JIT/修正影子）已可调用，但 `hoi4` 原生引擎对应函数入口多数不在现有 271 条锚点中（2026-12-27 新增 19 条补给/空军/战区/触发器等锚点，仍有缺口），需要继续解析锚点后写 detour。
 - Win32 专属件在 Linux 上的对应物：`D3DCOMPILER_47.dll` 着色器缓存 → OpenGL 路径无对应；
   `ntdll`/`mimalloc` slab → `mallopt` 近似或 `LD_PRELOAD` 换分配器；
   `SetThreadAffinityMask` → `sched_setaffinity`；`WIN32_FILE` 异步 IO → `io_uring`/`open(O_DIRECT)`；
   SEH → `sigaction` 兜底；WAITPKG 运行期探测 → `cpuid`（Linux 下 `umwait` 需 C0.2 且非通用，未启用）。
-- 具体挂钩地址：已按锚点解析出 45/46 条（`docs/anchors_linux_1.20.2.1.md`，build-id `4b8afdfd67524b45a4fc1231d1d63377cd506bde`）；
+- 具体挂钩地址：已按锚点解析出 266/271 条（`docs/anchors_linux_1.20.2.1.md`，build-id `4b8afdfd67524b45a4fc1231d1d63377cd506bde`）；
   剩 1 条（`NewController:` 引用 2 处）用签名/调用图消歧。候选字符串可用 `./build/anchor_explore --all` 或逐串试（打印 refs/xref/func RVA/入口 8 字节）。
   锚点入口在 `preload_main.cpp` 与 `port_hooks.cpp` 都用 `.eh_frame` FDE 起点校正（`HOI4PA_ANCHOR_EHFRAME=1`，实测 `snapped=1`：`ai lacks capital...` 0x7186c0→0x717e30）；detour 实现仍按功能逐条移植。
 

@@ -20,7 +20,7 @@
 | 13 | IMC-PI / $C^2$ 最小加加速度 5 速恒定 60 FPS 前台渲染 / `ScriptedGUI` 锁步节流 / 渲染键排序 | 部分（含帧治理内核） | `src/accel_render.*`、`src/accel_asset.*` | 已有：GLX swap interval 强制 0 + `glXSwapBuffers` 60FPS 节拍。新增：`FrameGovernor`（IMC-PI：`u=0.5*err+0.05*integ+0.1*deriv`，超 32ms 帧返回 sleep 纳秒）、`GuiThrottle`（64 槽 hash，默认 100ms 硬间隔）、`SortRenderKeys16` |
 | 14 | 100% 原版兼容联机传档加速 | 部分（探针层 + 窗口内核） | `src/accel_mp.*`、`src/accel_asset.*` | 已有：5 个 MP 锚点透传探针 + 速率 dump。新增：`MpWindow`（AIMD：初窗 8，`OnAck` +1 至 48，`OnLoss` `ssthresh=max(lo,win/2)`，`OnTimeout` 回 8） |
 | 15 | 无锁 `mimalloc v2.1.9` 内存池护盾 | 部分（替代方案） | `src/accel_malloc.*` | Linux 无 mimalloc 安装包依赖，改用 glibc `mallopt`（`M_ARENA_MAX=4`、`M_MMAP_THRESHOLD=1MiB`、`M_TRIM_THRESHOLD=32MiB`、`M_TOP_PAD=1MiB`）；可用 `HOI4PA_TCMALLOC=1` 切 tcmalloc（脚本已接） |
-| 16 | 0-RVA 动态语义特征码引擎 + PE 头热缓存 | 部分（含索引内核） | `src/elf_view.*`、`src/sig_scan.*`、`src/anchor_scan.*`、`src/anchor_cache.*`、`src/accel_sched.*`、`src/fn_bounds.*` | 已有：`dl_iterate_phdr` + build-id、AOB `FindNth`、字符串→唯一 RIP-rel LEA→函数入口（45/46 锚点）+ `.eh_frame` FDE 起点校正（snapped=1，supply 0x7186c0→0x717e30）+ `anchor_explore` 探测工具、TSV 磁盘缓存 + 8 字节指纹、`.eh_frame` 130,506 个函数区间、`FindAnchorStrings` 单趟 2 字节前缀扫（冷扫 2279→370ms）。新增：`FuncIndex`（排序区间二分查找）、`BuildCallGraph`（CSR `head/edges`）、`FindRarestPrefix`（2 字节前缀最少出现统计，测试 `0x2211 count=1`） |
+| 16 | 0-RVA 动态语义特征码引擎 + PE 头热缓存 | 部分（含索引内核） | `src/elf_view.*`、`src/sig_scan.*`、`src/anchor_scan.*`、`src/anchor_cache.*`、`src/accel_sched.*`、`src/fn_bounds.*` | 已有：`dl_iterate_phdr` + build-id、AOB `FindNth`、字符串→唯一 RIP-rel LEA→函数入口（266/271 锚点）+ `.eh_frame` FDE 起点校正（snapped=1，supply 0x7186c0→0x717e30）+ `anchor_explore` 探测工具、TSV 磁盘缓存 + 8 字节指纹、`.eh_frame` 130,506 个函数区间、`FindAnchorStrings` 单趟 2 字节前缀扫（冷扫 2279→370ms）。新增：`FuncIndex`（排序区间二分查找）、`BuildCallGraph`（CSR `head/edges`）、`FindRarestPrefix`（2 字节前缀最少出现统计，测试 `0x2211 count=1`） |
 | 17 | W^X Near-5 跳板池 / `SessionLifecycleBus` / Win7 纯净架构 | 部分（含会话总线） | `src/hook_x64.*`、`src/accel_asset.*` | 已有：±2GB `MAP_FIXED_NOREPLACE` Near-5 跳板 + 14 字节绝对跳回退 + 跳板页写完 `mprotect(RX)`。新增：`SessionBus`（`Register` 回调 + `ResetAll` 跨档重置，测试 2 回调触发） |
 |  |  |  |  |  |
 
@@ -29,7 +29,7 @@
 - **算法内核层：17/17 全部有 Linux 原生实现 + 单测**（`test_accel` 段 10 覆盖 #1–#8、#9–#17 新增内核）。
 - **引擎侧真实生效（挂到 hoi4 进程）**：1/17 完整（#11 zlib-ng 桥）；8/17 部分（#9 拓扑/线程上限/自旋让出、#10 VFS 缓存/预取、#12 存档异步 fsync、#13 GLX 节拍、#14 MP 探针、#15 mallopt/tcmalloc、#16 锚点解析/磁盘缓存、#17 W^X 跳板）。
 - **内核已就绪、待原生 ELF 锚点后挂 detour**：8/17（#1–#8，以及 #9 的 15 处 ParallelFor、#10 的着色器缓存接线、#13 的 GUI 节流接线、#14 的窗口接线、#17 的会话总线接线）。
-- 结论：只剩 `hoi4` 原生引擎函数的入口解析（现有 46 条锚点覆盖脚本/补给/空军/战区/触发器少数函数，其余需继续补锚点）。内核代码全部在 `src/accel_sim.*`、`src/accel_jit.*`、`src/accel_sched.*`、`src/accel_asset.*`、`src/accel_algo.*` 里可直接调用。
+- 结论：只剩 `hoi4` 原生引擎函数的入口解析（现有 271 条锚点覆盖脚本/补给/空军/战区/触发器少数函数，其余需继续补锚点）。内核代码全部在 `src/accel_sim.*`、`src/accel_jit.*`、`src/accel_sched.*`、`src/accel_asset.*`、`src/accel_algo.*` 里可直接调用。
 
 ## 本轮新增：剩余 17 项内核（#1–#8 + #9–#17 补全）
 
@@ -142,3 +142,10 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./scripts/
 - 结论：本机 2 核 1.4 GHz + 集显下，5 档约 7.5 s/日，可玩但偏慢；瓶颈在 CPU 单核（游戏主线程）与集显渲染，当前预加载层对帧率/日速影响在噪声内（此前 A/B 亦如此）。
 
 复现截图：`/tmp/menu1.png`、`/tmp/sp9.png`、`/tmp/sp11.png`、`/tmp/cc.png`。
+
+## 2026-12-27 锚点并表：46 → 271 条（候选锚点全部并入）
+
+- 来源：`/tmp/cand_out.txt` 中 226 条 `OK refs=1` 候选，去掉与旧表重复的 1 条后并入 225 条到 `src/anchor_scan.cpp` 的 `kAnchors`（每条带 `// rva=0x…` 注释便于核对）。新表共 271 条。
+- 防重复挂钩：`src/accel_probe.cpp` 新增 `HookTargets()` 集合，`ProbeRegisterAnchors` 在注册前检查 `found->func` 是否已被其它探针占用，命中则 `[probe] <name> : target 0x… already probed, skip`（226 条候选里有 19 个函数被多条字符串指向，不防会二次覆盖 5 字节跳板）。
+- 实测（`./build/test_anchor_real`，真实 hoi4 ELF）：`SUMMARY resolved=266 unresolved=4 multi-ref=1 total=271`、`TIMING cold_resolve_ms=713`、`cached_cold_ms=508`、`ANCHOR TEST PASSED (0 expected failures)`；`ok snap 0x7186c0 -> 0x717e30`。
+- 未解析 4 条：`NewController:`（refs=2）、`which doesn't match any plan in the AI strategy plan database.`、`has no default HQ template. Fallback to first available`、`has not generated cost modifier.`（后 3 条字符串 refs=0）、`Invalid Decision ID for activate_mission`（str=0）。
