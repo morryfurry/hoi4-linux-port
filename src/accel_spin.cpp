@@ -177,4 +177,39 @@ SpinYieldResult InstallSpinYield(const void* text, size_t text_size,
     return r;
 }
 
+namespace {
+
+bool MatchLockAddl(const uint8_t* p) {
+    static const uint8_t kPat[10] = {0xF0, 0x41, 0x83, 0x84, 0x15,
+                                     0x80, 0x01, 0x00, 0x00, 0x01};
+    return std::memcmp(p, kPat, 10) == 0;
+}
+
+}  // namespace
+
+LockStripResult InstallLockStrip(const void* text, size_t text_size) {
+    LockStripResult r;
+    if (!text || text_size < 10) return r;
+    const uint8_t* base = static_cast<const uint8_t*>(text);
+    for (size_t i = 0; i + 10 <= text_size; ++i) {
+        if (!MatchLockAddl(base + i)) continue;
+        uint8_t* site = const_cast<uint8_t*>(base + i);
+        const uintptr_t page = reinterpret_cast<uintptr_t>(site) & ~(static_cast<uintptr_t>(kPage) - 1);
+        if (mprotect(reinterpret_cast<void*>(page), kPage,
+                     PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+            ++r.failed;
+            continue;
+        }
+        site[0] = 0x90;  // nop 前缀替换 lock 前缀
+        __builtin___clear_cache(reinterpret_cast<char*>(site), reinterpret_cast<char*>(site + 10));
+        mprotect(reinterpret_cast<void*>(page), kPage, PROT_READ | PROT_EXEC);
+        ++r.patched;
+        if (!r.first_site) r.first_site = reinterpret_cast<uintptr_t>(site);
+        LogLine("[lockstrip] patch site=0x%llx rva=%llx",
+                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(site)),
+                static_cast<unsigned long long>(site - base));
+    }
+    return r;
+}
+
 }  // namespace lp

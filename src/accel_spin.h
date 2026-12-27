@@ -31,4 +31,14 @@ struct SpinYieldResult {
 SpinYieldResult InstallSpinYield(const void* text, size_t text_size,
                                  const SpinYieldOptions& o);
 
+// —— 实验补丁：任务线程每 lane 统计计数器的 lock 前缀剥离 ——
+// 形状（10 字节）：f0 41 83 84 15 80 01 00 00 01  (lock addl $1,0x180(%r13,%rdx,1))
+// 该计数器位于 lane 结构（步长 0x2c0）内，逐 lane 私有；把 f0 改成 90(nop) 去掉原子前缀。
+struct LockStripResult {
+    int patched = 0;
+    int failed = 0;
+    uintptr_t first_site = 0;
+};
+LockStripResult InstallLockStrip(const void* text, size_t text_size);
+
 }  // namespace lp

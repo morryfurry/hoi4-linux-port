@@ -270,6 +270,11 @@ void InitPlatform() {
         const SpinYieldResult sr = InstallSpinYield(mv.text, mv.text_size, so);
         LogLine("[spin] sites=%d failed=%d", sr.patched, sr.failed);
     }
+    // 实验：剥离 per-lane 统计计数器的 lock 前缀（默认关）。
+    if (EnvInt("HOI4PA_LOCKSTRIP", 0) != 0) {
+        const LockStripResult lr = InstallLockStrip(mv.text, mv.text_size);
+        LogLine("[lockstrip] sites=%d failed=%d", lr.patched, lr.failed);
+    }
     if (std::getenv("HOI4PA_RESOLVE_ONLY") && std::getenv("HOI4PA_RESOLVE_ONLY")[0] == '1') {
         LogLine("[init] HOI4PA_RESOLVE_ONLY=1 : skipping hook install");
         return;

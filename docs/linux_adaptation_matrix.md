@@ -167,3 +167,10 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./scripts/
 - 实机（速度 5，10 s 间隔）读数：`pow calls≈22.8M→25.5M`（约 **1.3–1.4M 次/10s**）、`exp calls≈46–6000`、`ceil≈6.0K/10s`、`log2≈6.0K/10s`、`floor≈640/10s`、`round=29`、`acos/asin/atan/tan/log10/sinh/cosh/tanh/trunc=0`。
 - `pow` 加线程局部 1024 再到 16384 槽位 `(a,b)` 位精确缓存后，命中仅 `hits=5554`（对 `calls=22,763,902`，约 **0.02%**）→ pow 的实参几乎不重复（浮点演化量），缓存无意义。exp 命中 ≈99.8% 但量级只有百/秒，可忽略。
 - 结论：**libm 不是瓶颈**——全部数学抢占加起来在 in-game 只覆盖可忽略的 CPU 份额；主线程 87% 仍是 ELF 内部函数（主线程 top 4% 扁平长尾），无符号/无源无法定位语义。至此 #1–#8 的「挂原函数入口」路线判定为**受阻**：唯一可验证的语义级挂点（libm 符号）量级不够，锚点函数语义不可逆推。
+
+## 2026-12-28 00:46 实验：剥离 per-lane 统计计数器的 lock 前缀（`HOI4PA_LOCKSTRIP`）
+
+- 反汇编 0x36727f3 处：`imul $0x2c0,%rbx,%rdx` → `lock addl $0x1,0x180(%r13,%rdx,1)`（每 task lane 结构 0x2c0 字节、私有计数器）；热点 RIP 0x36727fd 紧随其后。第二处 0x367290a 的 `lock subl $0x1,0x80(%r14)` 是对象引用计数（`jne` 后 `call 366d6f0` 析构），**不可**去锁 → 只处理第一处。
+- 新增 `InstallLockStrip()`（`src/accel_spin.h/.cpp`）：扫描 .text 匹配 10 字节 `f0 41 83 84 15 80 01 00 00 01`，把 `f0` 改 `90`（nop 前缀 + 普通 addl），`mprotect` 改权限后写回并清 icache；`preload_main.cpp` 加 `HOI4PA_LOCKSTRIP`（默认 0）。实机运行：`[lockstrip] patch site=0x5576473957f3 rva=315d7f3`、`sites=1 failed=0`。
+- 该次对局（`./scripts/playbench.sh lockstrip HOI4PA_LOCKSTRIP=1`）：attempt=1 avg=6.4、`cpu_40s=31.00`（对比 base_tc avg=12.0 cpu=60.44 / mathcounts avg=3.2 cpu=44.24 / powcache avg=10.2 cpu=26.37）。游戏未崩、模拟正常跑完 40 s。
+- 但同一轮 `[fps]` 序列在 0.2–55.8 之间跳（同一局内），且 /tmp/playbench_lockstrip.log 显示 `%Cpu(s): 87.2 用`、内存 used 7387/7802 MiB、swap used 6691 MiB —— 该机器（2 核 Celeron + 8G 内存 + 其它进程）的噪声远大于测量差值，**单次对局无法判定 lock 剥离是否提速**；结论仍为「未验证正收益，默认关」。
