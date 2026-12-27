@@ -160,3 +160,10 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./scripts/
 - `sched_yield` 第二档实验（`HOI4PA_YIELD_SLEEP_US=50`，命中就 `nanosleep`）：14 条帧增量合计 902（基线 944/951/953），CPU 秒 57.63 → 同样负收益，默认 0。`YieldAccelSnapshot()` 原先漏取 `g_slept`，已补 `s.slept = g_slept.load();`；独立 20000 次 `sched_yield` 计时：plain 665ms / preload-off 35.7ms / sleep50 1473ms / spin16 15.6ms（确认 sleep 分支确实执行）。
 - `top -H` 实测（yield2）：主线程 hoi4 86.8%，Task_N ×3 = 24.1/19.3/14.5%，`hoi4:gdrv0` 4.8%，总 ~150%（2 核）→ 主线程是瓶颈。
 - libm 抢占：`[math] sqrt calls=0 hits=0 trig calls=3135 hits=1531`，sqrt/sqrtf 在 hoi4 里不走 PLT。
+
+## 2026-12-28 00:37 libm 抢占扩面：pow/exp/log 与 misc 计数
+
+- `src/accel_math.cpp` 扩到 `exp/expf/log/logf/pow/powf/atan2` 的被抢占实现，并把 `floor/ceil/acos/asin/atan/tan/log10/log2/sinh/cosh/tanh/trunc/round` 做成只计数的转发；dump 行改为 `[math] sqrt … exp calls/hits … log … pow calls/hits` + 新行 `[math-misc] floor=… ceil=… log2=…`。
+- 实机（速度 5，10 s 间隔）读数：`pow calls≈22.8M→25.5M`（约 **1.3–1.4M 次/10s**）、`exp calls≈46–6000`、`ceil≈6.0K/10s`、`log2≈6.0K/10s`、`floor≈640/10s`、`round=29`、`acos/asin/atan/tan/log10/sinh/cosh/tanh/trunc=0`。
+- `pow` 加线程局部 1024 再到 16384 槽位 `(a,b)` 位精确缓存后，命中仅 `hits=5554`（对 `calls=22,763,902`，约 **0.02%**）→ pow 的实参几乎不重复（浮点演化量），缓存无意义。exp 命中 ≈99.8% 但量级只有百/秒，可忽略。
+- 结论：**libm 不是瓶颈**——全部数学抢占加起来在 in-game 只覆盖可忽略的 CPU 份额；主线程 87% 仍是 ELF 内部函数（主线程 top 4% 扁平长尾），无符号/无源无法定位语义。至此 #1–#8 的「挂原函数入口」路线判定为**受阻**：唯一可验证的语义级挂点（libm 符号）量级不够，锚点函数语义不可逆推。

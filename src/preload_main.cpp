@@ -172,6 +172,8 @@ void InitAccel() {
         mo.enable = true;
         mo.cache_sqrt = EnvInt("HOI4PA_MATH_SQRT", 1) != 0;
         mo.cache_trig = EnvInt("HOI4PA_MATH_TRIG", 1) != 0;
+        mo.cache_exp = EnvInt("HOI4PA_MATH_EXP", 1) != 0;
+        mo.cache_log = EnvInt("HOI4PA_MATH_LOG", 1) != 0;
         InitMathAccel(mo);
         const int math_dump_sec = EnvInt("HOI4PA_MATH_DUMP_SEC", 10);
         if (math_dump_sec > 0) {
