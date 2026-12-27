@@ -14,6 +14,13 @@ namespace lp {
 bool SamplerStart(int hz);
 void SamplerStop();
 uint64_t SamplerTotal();
+// 主线程（引导线程）样本数与 main-only 的 top 函数（找主线程瓶颈用）。
+uint64_t SamplerMainTotal();
+std::vector<std::string> SamplerTopFunctionsMain(const std::vector<FuncRange>& fns,
+                                                 const std::vector<AnchorResult>& anchors,
+                                                 uintptr_t load_base, int topn = 15);
+// 清空采样环（测局部窗口用：先 reset，再跑一段，再 dump）。
+void SamplerReset();
 
 // 把已采样的 RIP 归并到锚点函数：每个锚点取 [func, 下一个 func) 区间计数；
 // 非锚点区间归到 "<other>"。

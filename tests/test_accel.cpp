@@ -27,6 +27,8 @@
 #include "accel_jit.h"
 #include "accel_sched.h"
 #include "accel_asset.h"
+#include "accel_math.h"
+#include <cmath>
 
 static __attribute__((noinline)) int probe_target_fn(int x) { return x * 2 + 1; }
 
@@ -548,6 +550,22 @@ int main() {
         bus.ResetAll();
         CHECK(reset_calls == 2);
 
+        // #2 sqrt 缓存接线（LD_PRELOAD 符号抢占）：-O2 会把 std::sqrt 编成 sqrtsd，故经 dlsym 取符号做间接调用
+        {
+            const lp::MathAccelStats b = lp::MathAccelSnapshot();
+            using SqrtFn = double (*)(double);
+            SqrtFn ps = reinterpret_cast<SqrtFn>(dlsym(RTLD_DEFAULT, "sqrt"));
+            CHECK(ps != nullptr);
+            volatile double d = 12345.678;
+            double r1 = ps ? ps(d) : 0.0;
+            double r2 = ps ? ps(d) : 0.0;
+            CHECK(r1 == r2 && r1 > 111.0 && r1 < 112.0);
+            lp::MathAccelDump();
+            const lp::MathAccelStats a = lp::MathAccelSnapshot();
+            CHECK(a.sqrt_calls >= b.sqrt_calls + 2);
+            CHECK(a.sqrt_hits >= b.sqrt_hits + 1);
+            lp::InitMathAccel(lp::MathAccelOptions{});
+        }
         std::printf("[test] kernel layer ok\n");
     }
 

@@ -24,13 +24,30 @@ constexpr size_t kMaxSamples = 1u << 20;  // 1M 个 RIP 样本（8 MiB）
 uint64_t* g_rips = nullptr;          // 堆上分配，永不释放（信号处理程序要用）
 std::atomic<uint32_t> g_idx{0};
 std::atomic<bool> g_active{false};
+// 主线程（引导线程）单独一份采样环：ITIMER_PROF 的 SIGPROF 会随机落到正在跑的
+// 任意线程，主线程是 5 速对局里的关键路径（87% CPU），单独归并把 worker 噪声剥掉。
+uint64_t* g_rips_main = nullptr;
+std::atomic<uint32_t> g_idx_main{0};
+std::atomic<uintptr_t> g_main_self{0};
+
+static inline uintptr_t TlsSelf() {
+    uintptr_t v;
+    __asm__ volatile("movq %%fs:0x10, %0" : "=r"(v));
+    return v;
+}
 
 void OnSigProf(int, siginfo_t*, void* uctx) {
     if (!g_active.load(std::memory_order_relaxed)) return;
     const auto* uc = static_cast<const ucontext_t*>(uctx);
     const uint64_t rip = static_cast<uint64_t>(uc->uc_mcontext.gregs[REG_RIP]);
+    // 全部样本照旧进 g_rips（既有归并函数不改语义）；
+    // 主线程的样本再单独记一份进 g_rips_main。
     const uint32_t i = g_idx.fetch_add(1, std::memory_order_relaxed);
     if (i < kMaxSamples) g_rips[i] = rip;
+    if (TlsSelf() == g_main_self.load(std::memory_order_relaxed)) {
+        const uint32_t j = g_idx_main.fetch_add(1, std::memory_order_relaxed);
+        if (j < kMaxSamples) g_rips_main[j] = rip;
+    }
 }
 
 }  // namespace
@@ -38,7 +55,10 @@ void OnSigProf(int, siginfo_t*, void* uctx) {
 bool SamplerStart(int hz) {
     if (hz <= 0) return false;
     if (!g_rips) g_rips = new uint64_t[kMaxSamples];
+    if (!g_rips_main) g_rips_main = new uint64_t[kMaxSamples];
     g_idx.store(0, std::memory_order_relaxed);
+    g_idx_main.store(0, std::memory_order_relaxed);
+    g_main_self.store(TlsSelf(), std::memory_order_relaxed);
 
     struct sigaction sa {};
     sa.sa_sigaction = OnSigProf;
@@ -65,8 +85,17 @@ void SamplerStop() {
     setitimer(ITIMER_PROF, &it, nullptr);
 }
 
+void SamplerReset() {
+    g_idx.store(0, std::memory_order_relaxed);
+    g_idx_main.store(0, std::memory_order_relaxed);
+}
+
 uint64_t SamplerTotal() {
     return g_idx.load(std::memory_order_relaxed);
+}
+
+uint64_t SamplerMainTotal() {
+    return g_idx_main.load(std::memory_order_relaxed);
 }
 
 std::vector<SampleBucket> SamplerAggregate(const std::vector<AnchorResult>& anchors) {
@@ -263,12 +292,11 @@ std::vector<std::string> SamplerTopForeign(const std::vector<FuncRange>& fns, in
     return lines;
 }
 
-std::vector<std::string> SamplerTopFunctions(const std::vector<FuncRange>& fns,
-                                             const std::vector<AnchorResult>& anchors,
-                                             uintptr_t load_base, int topn) {
+static std::vector<std::string> TopFunctionsFrom(const uint64_t* rips, uint32_t total,
+                                                 const std::vector<FuncRange>& fns,
+                                                 const std::vector<AnchorResult>& anchors,
+                                                 uintptr_t load_base, int topn, const char* tag) {
     std::vector<std::string> lines;
-    const uint32_t total =
-        static_cast<uint32_t>(std::min<uint64_t>(g_idx.load(std::memory_order_relaxed), kMaxSamples));
     if (fns.empty() || total == 0 || topn <= 0) return lines;
 
     std::vector<uint64_t> counts(fns.size(), 0);
@@ -276,7 +304,7 @@ std::vector<std::string> SamplerTopFunctions(const std::vector<FuncRange>& fns,
     const uintptr_t lo = fns.front().start;
     const uintptr_t hi = fns.back().end;
     for (uint32_t i = 0; i < total; ++i) {
-        const uintptr_t rip = static_cast<uintptr_t>(g_rips[i]);
+        const uintptr_t rip = static_cast<uintptr_t>(rips[i]);
         if (rip < lo || rip >= hi) {
             ++other_module;   // 落在 hoi4 FDE 覆盖范围之外：别的模块（libc/libsteam/GL）
             continue;
@@ -307,8 +335,8 @@ std::vector<std::string> SamplerTopFunctions(const std::vector<FuncRange>& fns,
         const auto it = anchor_of.find(fns[i].start);
         const char* name = it == anchor_of.end() ? "-" : it->second;
         char buf[360];
-        std::snprintf(buf, sizeof buf, "[sample-fn] %6.2f%% %8llu rva=0x%llx size=0x%llx %s",
-                      pct, static_cast<unsigned long long>(counts[i]),
+        std::snprintf(buf, sizeof buf, "%s %6.2f%% %8llu rva=0x%llx size=0x%llx %s",
+                      tag, pct, static_cast<unsigned long long>(counts[i]),
                       static_cast<unsigned long long>(fns[i].start - load_base),
                       static_cast<unsigned long long>(fns[i].end - fns[i].start), name);
         lines.emplace_back(buf);
@@ -316,18 +344,34 @@ std::vector<std::string> SamplerTopFunctions(const std::vector<FuncRange>& fns,
     if (gap) {
         const double pct = 100.0 * static_cast<double>(gap) / static_cast<double>(total);
         char buf[200];
-        std::snprintf(buf, sizeof buf, "[sample-fn] %6.2f%% %8llu <gap-in-module>", pct,
+        std::snprintf(buf, sizeof buf, "%s %6.2f%% %8llu <gap-in-module>", tag, pct,
                       static_cast<unsigned long long>(gap));
         lines.emplace_back(buf);
     }
     if (other_module) {
         const double pct = 100.0 * static_cast<double>(other_module) / static_cast<double>(total);
         char buf[200];
-        std::snprintf(buf, sizeof buf, "[sample-fn] %6.2f%% %8llu <other-module>", pct,
+        std::snprintf(buf, sizeof buf, "%s %6.2f%% %8llu <other-module>", tag, pct,
                       static_cast<unsigned long long>(other_module));
         lines.emplace_back(buf);
     }
     return lines;
+}
+
+std::vector<std::string> SamplerTopFunctions(const std::vector<FuncRange>& fns,
+                                             const std::vector<AnchorResult>& anchors,
+                                             uintptr_t load_base, int topn) {
+    const uint32_t total =
+        static_cast<uint32_t>(std::min<uint64_t>(g_idx.load(std::memory_order_relaxed), kMaxSamples));
+    return TopFunctionsFrom(g_rips, total, fns, anchors, load_base, topn, "[sample-fn]");
+}
+
+std::vector<std::string> SamplerTopFunctionsMain(const std::vector<FuncRange>& fns,
+                                                 const std::vector<AnchorResult>& anchors,
+                                                 uintptr_t load_base, int topn) {
+    const uint32_t total =
+        static_cast<uint32_t>(std::min<uint64_t>(g_idx_main.load(std::memory_order_relaxed), kMaxSamples));
+    return TopFunctionsFrom(g_rips_main, total, fns, anchors, load_base, topn, "[sample-main-fn]");
 }
 
 }  // namespace lp

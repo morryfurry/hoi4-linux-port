@@ -2,6 +2,7 @@
 // 流程：读 ini → 宿主判定（/proc/self/exe basename==hoi4）→ 模块诊断 →
 //       按签名表安装钩子。宿主不匹配时静默退出，不干扰其他进程。
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -15,6 +16,8 @@
 #include "accel_asset.h"
 #include "accel_jit.h"
 #include "accel_sched.h"
+#include "accel_math.h"
+#include "accel_yield.h"
 #include "accel_sim.h"
 #include "accel_mp.h"
 #include "accel_probe.h"
@@ -146,6 +149,40 @@ void InitAccel() {
         LogLine("[kernels] sim=1 jit=%d eval=%lld waitpkg=%d asset=1",
                 jok ? 1 : 0, static_cast<long long>(r), CpuHasWaitpkg() ? 1 : 0);
     }
+    // #2 sqrt/trig 缓存：LD_PRELOAD 抢占 libm 符号（位精确，未命中回退 dlsym RTLD_NEXT）。
+    if (EnvInt("HOI4PA_ACCEL_YIELD", 0) != 0) {
+        YieldAccelOptions yo;
+        yo.enable = true;
+        yo.spin_pauses = EnvInt("HOI4PA_YIELD_SPIN", 64);
+        yo.yield_every = EnvInt("HOI4PA_YIELD_EVERY", 16);
+        yo.sleep_us = EnvInt("HOI4PA_YIELD_SLEEP_US", 0);
+        InitYieldAccel(yo);
+        const int ydump = EnvInt("HOI4PA_YIELD_DUMP_SEC", 10);
+        if (ydump > 0) {
+            std::thread([ydump] {
+                for (;;) {
+                    std::this_thread::sleep_for(std::chrono::seconds(ydump));
+                    YieldAccelDump();
+                }
+            }).detach();
+        }
+    }
+    if (EnvInt("HOI4PA_ACCEL_MATH", 1) != 0) {
+        MathAccelOptions mo;
+        mo.enable = true;
+        mo.cache_sqrt = EnvInt("HOI4PA_MATH_SQRT", 1) != 0;
+        mo.cache_trig = EnvInt("HOI4PA_MATH_TRIG", 1) != 0;
+        InitMathAccel(mo);
+        const int math_dump_sec = EnvInt("HOI4PA_MATH_DUMP_SEC", 10);
+        if (math_dump_sec > 0) {
+            std::thread([math_dump_sec] {
+                for (;;) {
+                    std::this_thread::sleep_for(std::chrono::seconds(math_dump_sec));
+                    MathAccelDump();
+                }
+            }).detach();
+        }
+    }
 }
 
 void InitPlatform() {
@@ -261,12 +298,37 @@ void InitPlatform() {
             const uintptr_t load_base = mv.base;
             std::thread([anchors, fns, load_base, dump_sec] {
                 const int period = dump_sec > 0 ? dump_sec : 10;
+                long long last_reset_ns = -1;
                 for (;;) {
                     std::this_thread::sleep_for(std::chrono::seconds(period));
+                    // 外部触发采样清零：touch $HOI4PA_SAMPLER_RESET_FILE，
+                    // 下一次 dump 前把采样环清零，得到局部窗口（例如进入对局之后）的剖析。
+                    {
+                        const char* rf = std::getenv("HOI4PA_SAMPLER_RESET_FILE");
+                        const char* rpath = (rf && *rf) ? rf : "/tmp/hoi4pa_sampler_reset";
+                        struct stat rst;
+                        if (stat(rpath, &rst) == 0) {
+                            const long long mt =
+                                static_cast<long long>(rst.st_mtim.tv_sec) * 1000000000LL +
+                                static_cast<long long>(rst.st_mtim.tv_nsec);
+                            if (mt != last_reset_ns) {
+                                last_reset_ns = mt;
+                                SamplerReset();
+                                LogLine("[sample] reset mtime_ns=%lld", mt);
+                            }
+                        }
+                    }
                     for (const std::string& line : SamplerTop(anchors, 15)) {
                         LogLine("%s", line.c_str());
                     }
                     for (const std::string& line : SamplerTopFunctions(fns, anchors, load_base, 15)) {
+                        LogLine("%s", line.c_str());
+                    }
+                    LogLine("[sample-main] total=%llu all=%llu",
+                            static_cast<unsigned long long>(SamplerMainTotal()),
+                            static_cast<unsigned long long>(SamplerTotal()));
+                    for (const std::string& line :
+                         SamplerTopFunctionsMain(fns, anchors, load_base, 15)) {
                         LogLine("%s", line.c_str());
                     }
                     for (const std::string& line : SamplerTopModules(12)) {

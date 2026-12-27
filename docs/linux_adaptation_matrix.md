@@ -149,3 +149,14 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./scripts/
 - 防重复挂钩：`src/accel_probe.cpp` 新增 `HookTargets()` 集合，`ProbeRegisterAnchors` 在注册前检查 `found->func` 是否已被其它探针占用，命中则 `[probe] <name> : target 0x… already probed, skip`（226 条候选里有 19 个函数被多条字符串指向，不防会二次覆盖 5 字节跳板）。
 - 实测（`./build/test_anchor_real`，真实 hoi4 ELF）：`SUMMARY resolved=266 unresolved=4 multi-ref=1 total=271`、`TIMING cold_resolve_ms=713`、`cached_cold_ms=508`、`ANCHOR TEST PASSED (0 expected failures)`；`ok snap 0x7186c0 -> 0x717e30`。
 - 未解析 4 条：`NewController:`（refs=2）、`which doesn't match any plan in the AI strategy plan database.`、`has no default HQ template. Fallback to first available`、`has not generated cost modifier.`（后 3 条字符串 refs=0）、`Invalid Decision ID for activate_mission`（str=0）。
+
+
+## 2026-12-27 23:26 主线程采样与两条实验的判定
+
+- 采样器加主线程专环：`OnSigProf` 里用 `%fs:0x10` 自指判断是否主线程，另写一份 `g_rips_main`；`SamplerTopFunctionsMain` 输出 `[sample-main-fn]`。reset 后实机（速度 5，40 s）：`[sample-main] total=2049 all=4206`。
+- main-only top：`0x303bfc0` 3.95%、`0x3042980` 3.17%、`0x30438b0` 2.73%、`0x2264860` 2.05%、`0x2249c10` 1.85%、`0x366e500` 1.51%、`0x14b4b10` 1.42%、`0x1214500` 1.42%，`<other-module>` 32.80%。前三个都是字符串/容器类（`0x3042980`、`0x30438b0` 里是 `call *0x10(%rax)` + `call memcpy@plt`）。→ 主线程热点是**扁长尾**，没有单一可换的大内核。
+- `sched_yield` 抢占实验（`HOI4PA_ACCEL_YIELD=1`）：CPU 秒 53.48 / 60.18 对基线 56.51–60.35、57.69；40 s 窗口帧数 909 / 857 对基线 944 / 951 / 953（约 −7%）→ 默认关。
+- 分辨率假设：改 `settings.txt` 为 960x540 会破坏 1920x1080 的点击坐标，已回滚（现 1920x1080）；暂停时 60 fps 说明渲染不是 in-game 瓶颈。
+- `sched_yield` 第二档实验（`HOI4PA_YIELD_SLEEP_US=50`，命中就 `nanosleep`）：14 条帧增量合计 902（基线 944/951/953），CPU 秒 57.63 → 同样负收益，默认 0。`YieldAccelSnapshot()` 原先漏取 `g_slept`，已补 `s.slept = g_slept.load();`；独立 20000 次 `sched_yield` 计时：plain 665ms / preload-off 35.7ms / sleep50 1473ms / spin16 15.6ms（确认 sleep 分支确实执行）。
+- `top -H` 实测（yield2）：主线程 hoi4 86.8%，Task_N ×3 = 24.1/19.3/14.5%，`hoi4:gdrv0` 4.8%，总 ~150%（2 核）→ 主线程是瓶颈。
+- libm 抢占：`[math] sqrt calls=0 hits=0 trig calls=3135 hits=1531`，sqrt/sqrtf 在 hoi4 里不走 PLT。

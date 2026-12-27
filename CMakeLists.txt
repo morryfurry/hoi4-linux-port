@@ -30,6 +30,8 @@ add_library(hoi4_perf_accel_linux SHARED
     src/accel_threadpool.cpp
     src/accel_spin.cpp
     src/accel_algo.cpp
+    src/accel_math.cpp
+    src/accel_yield.cpp
     src/accel_sim.cpp
     src/accel_jit.cpp
     src/accel_sched.cpp
@@ -61,7 +63,7 @@ add_executable(test_accel tests/test_accel.cpp
     src/accel_prefetch.cpp src/accel_malloc.cpp src/accel_asyncsave.cpp src/proc_guard.cpp
     src/elf_view.cpp src/x64_len.cpp src/hook_x64.cpp
     src/accel_probe.cpp src/demo_count.cpp src/port_hooks.cpp src/anchor_scan.cpp src/sig_scan.cpp
-    src/accel_sampler.cpp src/accel_mp.cpp src/accel_threadpool.cpp src/accel_spin.cpp src/accel_algo.cpp src/accel_sim.cpp src/accel_jit.cpp src/accel_sched.cpp src/accel_asset.cpp src/fn_bounds.cpp)
+    src/accel_sampler.cpp src/accel_mp.cpp src/accel_threadpool.cpp src/accel_spin.cpp src/accel_algo.cpp src/accel_sim.cpp src/accel_jit.cpp src/accel_sched.cpp src/accel_asset.cpp src/accel_math.cpp src/accel_yield.cpp src/fn_bounds.cpp)
 target_include_directories(test_accel PRIVATE src)
 target_compile_options(test_accel PRIVATE -O2 -Wall -Wextra)
 target_link_libraries(test_accel PRIVATE dl z)

@@ -46,6 +46,9 @@
 | SIGPROF 采样剖析 | `ITIMER_PROF` 按 CPU 时间采 RIP（1MiB 样本环），两套归并同时输出：锚点区间版（旧）+ **`.eh_frame` FDE 真实函数边界版**（`SamplerTopFunctions`，`.eh_frame` 解析 130,506 个函数区间，`<gap-in-module>`/`<other-module>` 分桶） | `HOI4PA_SAMPLER_HZ=0`（>0 开，如 200）、`HOI4PA_SAMPLER_DUMP_SEC=10`、`HOI4PA_SAMPLER_FUNCS=1` | `src/accel_sampler.*`、`src/fn_bounds.*` |
 | zlib 桥命中计数 | 每条 shim 入口 `atomic` 自增，周期 dump 各 zlib 函数被调用次数，用来判断桥是否真的跑在热路径上 | `HOI4PA_ZLIB_HITS=1`、`HOI4PA_ZLIB_HITS_SEC=10` | `src/accel_zlib.*` |
 | 联机传档探针（#14） | 5 个 MP 锚点（`CSendChunk Execute: chunk `/`Sending chunk `/`Sending blob size `/`Chunk Received [`/`Packet of `）调用总数与 /s 速率 | `HOI4PA_MP_PROBE=1`、`HOI4PA_MP_DUMP_SEC=10` | `src/accel_mp.*` |
+| 主线程采样 | SIGPROF 采样的主线程专环（`%fs:0x10` 自指比对），输出 `[sample-main]` 与 `[sample-main-fn]`，剥离 3 个 Task_N worker 的噪声 | `HOI4PA_SAMPLER_HZ=200` | `src/accel_sampler.*` |
+| `sched_yield` 抢占（实验） | 抢占 `sched_yield`：每 16 次真实让出、其余用 `pause` 自旋顶替。实测 CPU 秒 53–60（基线 56–60）、40s 帧数 857/909（基线 944/951/953）→ fps 略低，默认关 | `HOI4PA_ACCEL_YIELD=0`（默认关）、`HOI4PA_YIELD_DUMP_SEC=10` | `src/accel_yield.*` |
+| libm 数学函数抢占（#2） | 抢占 `sqrt/sqrtf/sin/cos`，thread_local 1024 槽位精确缓存 sqrt/sqrtf。实测 hoi4 不经过 PLT 调 sqrtf（calls=0），sin/cos 命中 1531 | `HOI4PA_ACCEL_MATH=1` | `src/accel_math.*` |
 | 线程池上限（#9） | 探针统计该函数入口调用次数（含成功创建分支，不等于撞上限次数）；原地补丁 `cmp $0x40,%eax` 的 imm8（RVA `0x36716cf`）改 127，签名校验 + `mprotect` 改写 | `HOI4PA_ACCEL_THREADPOOL=1`、`HOI4PA_TASK_THREAD_CAP=127`、`HOI4PA_TASK_THREAD_PATCH=1` | `src/accel_threadpool.*` |
 
 总开关 `HOI4PA_ACCEL=0` 关掉以上全部。完整 17 项状态见 `docs/linux_adaptation_matrix.md`。
