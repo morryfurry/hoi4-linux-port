@@ -85,3 +85,20 @@ $GHIDRA/support/analyzeHeadless ~/tools/ghidra_proj hoi4c \
 - 若报 `Directory not found: ~/tools/ghidra_proj` → 先 `mkdir -p`。
 - 若反编译结果 `body=1` 或函数名对不上 → 地址没加 `0x100000`。
 - 反汇编失败时最多只能 `Disassembler.disassemble(start, new AddressSet(start, end))` 循环补洞；已试「用 `DisassembleCommand`」同样可行，但直连 API 更稳。
+
+## 第二批（2026-12-28 05:35）：锚点探针热点 + 加载期热点
+
+| rva | FDE 大小 | C 行数 | 语义 | 能否挂内核 |
+|---|---|---|---|---|
+| 0xdca910 | 2084 | 297 | 锚点 `RESOURCES_ADDITIONAL_TOOLTIP`，实机 659,649 次/40s 的最高探针：`FUN_00eca910(country, state, out_string)` 拼资源 tooltip 文本串，开头 `FUN_02349c10(param_1+0x538, *(u32*)(state+0xd8))` 查类型表，再看 `param_1+0x1b4` 布尔，往 `param_3` 的 `std::string` 追加行 | 否（写字符串 + 依赖实时状态） |
+| 0x27c2e50 | 4784 | 728 | 锚点 `Unknown node type`：脚本/触发器解析器的大块状态函数 | 否 |
+| 0x346eb00 | 1893 | 320 | 字符串驻留（interning）函数：`Fnv1a` 哈希 (`0xcbf29ce484222325`/`0x100000001b3`) + 两个 `strlen` + 写两张开放寻址表（0x10 与 0x18 步长） | 否（写表） |
+| 0x3044db0 | 125 | 32 | 哈希表查找：`func_0x03757f20(param_2)` 取哈希 → 桶 `±0x104` → 链上比较 `len` + `memcmp`，返回命中指针或 0 | **纯读，可 memo 候选**（调用量小） |
+| 0x362c4e0 | 97 | 35 | 流读取器推进一个字节（`+0xc`/`+0xd` 哨兵） | 否（改状态） |
+| 0x21ffc00 | 2028 | — | 缓冲 grow 路径（脚本解析） | 否 |
+| 0x36058b0 | 3040 | — | 脚本解析器主循环（加载期 4.66%） | 否 |
+| 0x1356b40 | 413 | — | 结构体拷贝/作用域状态（加载期 3.94%） | 否 |
+| 0x135be90 | 629 | — | vtable 构造/析构（加载期 3.90%） | 否 |
+| 0x3672560 | 474 | — | 任务队列的同一族（有无法反编译的 EXTERNAL 跳转，说明是 PLT 调用跳去任务池） | 否 |
+
+结论没变：**有调用量的热点函数全是状态变异型**；纯读候选（0x2249c10、0x12bd990、0x3044db0）每个只占样本 1–2%，memo 命中率未知且收益 < 1%。#1–#8 的内核依然没有可安全挂的入口。
