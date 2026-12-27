@@ -174,3 +174,9 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./scripts/
 - 新增 `InstallLockStrip()`（`src/accel_spin.h/.cpp`）：扫描 .text 匹配 10 字节 `f0 41 83 84 15 80 01 00 00 01`，把 `f0` 改 `90`（nop 前缀 + 普通 addl），`mprotect` 改权限后写回并清 icache；`preload_main.cpp` 加 `HOI4PA_LOCKSTRIP`（默认 0）。实机运行：`[lockstrip] patch site=0x5576473957f3 rva=315d7f3`、`sites=1 failed=0`。
 - 该次对局（`./scripts/playbench.sh lockstrip HOI4PA_LOCKSTRIP=1`）：attempt=1 avg=6.4、`cpu_40s=31.00`（对比 base_tc avg=12.0 cpu=60.44 / mathcounts avg=3.2 cpu=44.24 / powcache avg=10.2 cpu=26.37）。游戏未崩、模拟正常跑完 40 s。
 - 但同一轮 `[fps]` 序列在 0.2–55.8 之间跳（同一局内），且 /tmp/playbench_lockstrip.log 显示 `%Cpu(s): 87.2 用`、内存 used 7387/7802 MiB、swap used 6691 MiB —— 该机器（2 核 Celeron + 8G 内存 + 其它进程）的噪声远大于测量差值，**单次对局无法判定 lock 剥离是否提速**；结论仍为「未验证正收益，默认关」。
+
+## 2026-12-28 01:25 Ghidra 反编译 15 个热点/锚点函数
+
+- 装好 Ghidra 12.2 + JDK 25（清华镜像 Arch 包），导入 hoi4（72.6MB，`-noanalysis`）；**ELF 被装在 image base 0x100000**，地址必须 `RVA + 0x100000`，否则 `Disassembler` 解出 `body=1` 的垃圾。修正后 15 个函数 body 与 `.eh_frame` FDE 严格一致。工具见 `tools/ghidra/DecompTargets.java`，说明见 `docs/ghidra_notes.md`，源码在 `docs/decompiled/`。
+- 语义判定：主线程 top1 `0x303bfc0` 是浮点状态更新 + 3 个虚调用（+0x150/+0x160/+0x80）；`0x30438b0` 是位标志分派 + 递归区间展开；`0x3042980` 是 memcpy + 虚调用；`0x3672760` 是任务队列 try-pop（lane 计数器 `lock addl $1,0x180` + CAS + **无 pause 自旋**），与 `HOI4PA_LOCKSTRIP` 的锚点一致；`0x12bd990`（adjacency.tick）是数组线性查找 + 两次 string compare；`0x2249c10` 是有序数组二分 + 标志/vtable 查表；`0xd52280`（country.calc_modifier）1096 行 C、纯状态计算；`0x20faba0`（Hourly tick on）、`0x20f7c10`（country.daily_parallel）、`0x2102c40`、`0x11ec840` 都是大块状态函数。
+- 结论：**没有任何一个是「纯 + 高重复」可 memo 的函数**；`#1–#8` 若强行挂这些入口会改游戏逻辑（不安全）。下一步只有两条：要么在带符号的 Windows 版上核对语义，要么维持「算法内核 + 单测 + 少数符号级接入（libm/sched_yield/zlib）」的交付形态。

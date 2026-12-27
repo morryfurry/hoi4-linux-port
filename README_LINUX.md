@@ -197,3 +197,5 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./build/te
 并在本地 Mod `mod/hoi4pa_content_opt/common/defines/zz_hoi4pa_perf.lua` 里做 31 条 `NDefines` 覆盖
 （NAI 更新频率、NMilitary 师史/勋章、NGraphics 绘制 cutoff）。全部细节与验证记录见 `docs/content_opt_linux.md`。
 已实测加载无报错、`4497 defines loaded` 不变、定义文件确被执行（塞探针得到 `LUA Error: incorrect lua value: UNITS_DISTANCE_CUTOFF`）。
+
+- 反编译说明见 docs/ghidra_notes.md
