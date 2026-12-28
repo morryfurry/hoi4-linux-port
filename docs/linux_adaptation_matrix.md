@@ -180,3 +180,10 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./scripts/
 - 装好 Ghidra 12.2 + JDK 25（清华镜像 Arch 包），导入 hoi4（72.6MB，`-noanalysis`）；**ELF 被装在 image base 0x100000**，地址必须 `RVA + 0x100000`，否则 `Disassembler` 解出 `body=1` 的垃圾。修正后 15 个函数 body 与 `.eh_frame` FDE 严格一致。工具见 `tools/ghidra/DecompTargets.java`，说明见 `docs/ghidra_notes.md`，源码在 `docs/decompiled/`。
 - 语义判定：主线程 top1 `0x303bfc0` 是浮点状态更新 + 3 个虚调用（+0x150/+0x160/+0x80）；`0x30438b0` 是位标志分派 + 递归区间展开；`0x3042980` 是 memcpy + 虚调用；`0x3672760` 是任务队列 try-pop（lane 计数器 `lock addl $1,0x180` + CAS + **无 pause 自旋**），与 `HOI4PA_LOCKSTRIP` 的锚点一致；`0x12bd990`（adjacency.tick）是数组线性查找 + 两次 string compare；`0x2249c10` 是有序数组二分 + 标志/vtable 查表；`0xd52280`（country.calc_modifier）1096 行 C、纯状态计算；`0x20faba0`（Hourly tick on）、`0x20f7c10`（country.daily_parallel）、`0x2102c40`、`0x11ec840` 都是大块状态函数。
 - 结论：**没有任何一个是「纯 + 高重复」可 memo 的函数**；`#1–#8` 若强行挂这些入口会改游戏逻辑（不安全）。下一步只有两条：要么在带符号的 Windows 版上核对语义，要么维持「算法内核 + 单测 + 少数符号级接入（libm/sched_yield/zlib）」的交付形态。
+
+## 2026-12-28 13:12 Windows 版 hoi4.exe 对齐（Steam 控制台 `download_depot 394360 394362 3370316893858469249`）
+
+- 用 Steam 客户端控制台拉下 Windows depot（25 文件 168 MB）：`~/.local/share/Steam/steamrt64/steamapps/content/app_394360/depot_394362`。`hoi4.exe` 56,600,184 字节，sha256 `d4584fdaf6593ca08696715c8fb773a87bde28727c92b6b7f796c9b01aab16fe`，`hoi4_rev.txt=1.20.2.1`。`PDXSDK.dll` 2,521,600 字节 / 1165 导出。**没有 .pdb**，只有路径串 `C:\mnt\gsg\hoi4\hoi4_merged\outputdir_windows\hoi4.pdb`；Steam appinfo 里也没有符号 depot。
+- 新工具 `tools/win_anchor_map.py`：PE 解析 → 锚点串 VA 定位 → `.text` 的 `48/4c 8d` RIP-rel `lea` 扫描 → `.pdata` RUNTIME_FUNCTION 反查函数起点。结果 `anchors=271 hit=265`；Linux 锚点缓存 266 条，两边交叠 261 条。Windows 缺 5 条（`#~ does not own the theater` 等）。
+- Windows 有 RTTI 类名 21,515 条（`.?AV...`）与 `Class::Method` 形字符串 4,518 条；Linux ELF 只有 20 条 `_ZTS`（无 RTTI），`Class::Method` 字符串数同为 4,518 且内容一致 → 无可转移的新符号信息。
+- 结论：Windows 版同样无符号/无 PDB，无法拿到函数名或插桩点；它的用途仅限把 261 条锚点函数在两边对上（跨平台校验）。明细见 `docs/windows_build_alignment.md`，#1–#8 的挂点判定不变（无「纯 + 高重复」热点函数可挂）。

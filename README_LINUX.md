@@ -199,3 +199,7 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./build/te
 已实测加载无报错、`4497 defines loaded` 不变、定义文件确被执行（塞探针得到 `LUA Error: incorrect lua value: UNITS_DISTANCE_CUTOFF`）。
 
 - 反编译说明见 docs/ghidra_notes.md
+
+## Windows 版对齐记录
+
+`docs/windows_build_alignment.md`：Steam 控制台下载的 Windows depot 394362（hoi4.exe 56,600,184 字节，无 PDB）与 Linux ELF 的锚点函数对照（271 条锚点里 261 条两边都能解析），工具 `tools/win_anchor_map.py`。Windows 版同样无符号，不提供额外插桩点。
