@@ -9,8 +9,8 @@
 | 层 | 改什么 | 位置 | 生效方式 |
 |---|---|---|---|
 | 图形设置 | 关 bloom/sky/citysprawl/3D 模型查看器、剪影头像、关内置浏览器、anisotropy 4→0、shadowSize 2048→512 | `settings.txt` | 下次启动 |
-| 存档 | `autosave="YEARLY"`、`save_career_to_cloud=no` | `settings.txt` | 下次启动 |
-| 游戏数值 | AI 更新频率放宽、AI 师史/勋章关掉、地图绘制距离缩短（31 条 define） | 本地 Mod `hoi4pa_content_opt/common/defines/zz_hoi4pa_perf.lua` | 新开档/读档后全局生效 |
+| 存档 | `autosave="YEARLY"`、`save_career_to_cloud=no` | `settings.txt` | 下次启动；游戏内选项界面退出时会回写 settings.txt，可能把 autosave 改回 WEEKLY，需重跑 `content_opt.sh apply` |
+| 游戏数值 | AI 更新频率放宽、AI 师史/勋章关掉、地图绘制距离缩短（49 条 define：NAI 15、NMilitary 2、NGraphics 32） | 本地 Mod `hoi4pa_content_opt/common/defines/zz_hoi4pa_perf.lua` | 新开档/读档后全局生效 |
 | Mod 清单 | 把本地 Mod 加进 `dlc_load.json` 的 `enabled_mods` | `~/.local/share/Paradox Interactive/Hearts of Iron IV/` | 下次启动 |
 
 ### 1.1 settings.txt（脚本 `kv` 精确改键，不动文件其他行）
@@ -57,7 +57,7 @@ autosave="YEARLY"       autosave_tocloud=no     save_career_to_cloud=no
 - `GENERATE_AI_DIV_COMMAND_HISTORY_ENTRIES = false`（原 true，存档膨胀源）
 - `GENERATE_AI_DIV_COMMAND_MEDALS = 0`（原 0.10 概率）
 
-**NGraphics：地图绘制距离（31 条，全部缩短）**
+**NGraphics：地图绘制距离（32 条，全部缩短）**
 `UNITS_DISTANCE_CUTOFF 120→60`、`UNITS_ICONS_DISTANCE_CUTOFF 900→450`、`SHIPS_DISTANCE_CUTOFF 240→120`、
 `UNIT_ARROW_DISTANCE_CUTOFF 875→500`、`DRAW_MAP_OBJECTS_CUTOFF 1100→600`、`MAP_BUILDINGS_SHRINK_DISTANCE 180→120`、
 `CITY_SPRAWL_SHRINK_DISTANCE 220→150`、`PROVINCE_NAME_DRAW_DISTANCE 500→300`、`DIRECTION_POINTER_DRAW_DISTANCE 1200→600`、

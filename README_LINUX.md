@@ -194,7 +194,7 @@ HOI4_BIN="$HOME/.steam/steam/steamapps/common/Hearts of Iron IV/hoi4" ./build/te
 
 引擎钩子之外的第二条线，不碰二进制：`./scripts/content_opt.sh apply|revert|status`
 改 `settings.txt`（关 bloom/sky/citysprawl/3D 模型查看器、剪影头像、禁内置浏览器、anisotropy 0、shadowSize 512、autosave YEARLY），
-并在本地 Mod `mod/hoi4pa_content_opt/common/defines/zz_hoi4pa_perf.lua` 里做 31 条 `NDefines` 覆盖
+并在本地 Mod `mod/hoi4pa_content_opt/common/defines/zz_hoi4pa_perf.lua` 里做 49 条 `NDefines` 覆盖（NAI 15 / NMilitary 2 / NGraphics 32）
 （NAI 更新频率、NMilitary 师史/勋章、NGraphics 绘制 cutoff）。全部细节与验证记录见 `docs/content_opt_linux.md`。
 已实测加载无报错、`4497 defines loaded` 不变、定义文件确被执行（塞探针得到 `LUA Error: incorrect lua value: UNITS_DISTANCE_CUTOFF`）。
 
